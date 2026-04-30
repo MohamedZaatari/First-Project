@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Gravity Sandbox — built with Claude</title>
+<style>
+  :root{
+    --bg:#05060d;
+    --panel:rgba(14,17,32,.78);
+    --panel-border:rgba(120,140,255,.18);
+    --text:#e7ecff;
+    --muted:#8893c4;
+    --accent:#7aa2ff;
+    --accent-2:#c77dff;
+    --danger:#ff6b9a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+    overflow:hidden;user-select:none;-webkit-user-select:none}
+  canvas{position:fixed;inset:0;display:block;cursor:crosshair}
+
+  .panel{
+    position:fixed;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    background:var(--panel);border:1px solid var(--panel-border);
+    border-radius:14px;padding:14px 16px;
+    box-shadow:0 10px 40px rgba(0,0,0,.45);
+  }
+  #hud{top:16px;left:16px;min-width:240px}
+  #hud h1{margin:0 0 4px;font-size:14px;font-weight:600;letter-spacing:.3px}
+  #hud .sub{font-size:11px;color:var(--muted);margin-bottom:10px}
+  #hud .row{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:3px 0}
+  #hud .row b{color:var(--text);font-weight:500}
+
+  #controls{top:16px;right:16px;width:260px}
+  #controls h2{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--muted);
+    text-transform:uppercase;letter-spacing:1.2px}
+  .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+  button{
+    background:rgba(122,162,255,.10);color:var(--text);
+    border:1px solid rgba(122,162,255,.25);border-radius:8px;
+    padding:7px 10px;font-size:12px;cursor:pointer;transition:all .15s;
+    font-family:inherit;
+  }
+  button:hover{background:rgba(122,162,255,.20);border-color:rgba(122,162,255,.45)}
+  button.primary{background:linear-gradient(135deg,#7aa2ff,#c77dff);border-color:transparent;color:#0b0e1c;font-weight:600}
+  button.primary:hover{filter:brightness(1.1)}
+  button.danger{color:var(--danger);border-color:rgba(255,107,154,.3)}
+  button.wide{grid-column:1/-1}
+
+  .slider{margin:8px 0}
+  .slider label{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:4px}
+  .slider label b{color:var(--text);font-weight:500}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+
+  .toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:6px 0;cursor:pointer}
+  .toggle input{accent-color:var(--accent)}
+
+  #help{bottom:16px;left:16px;font-size:11px;color:var(--muted);max-width:300px;line-height:1.6}
+  #help kbd{
+    background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);
+    border-bottom-width:2px;border-radius:4px;padding:1px 6px;
+    font-family:ui-monospace,monospace;font-size:10px;color:var(--text)
+  }
+
+  #signature{bottom:16px;right:16px;font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase}
+  #signature span{color:var(--accent-2)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="panel">
+  <h1>Gravity Sandbox</h1>
+  <div class="sub">N-body simulator · real-time physics</div>
+  <div class="row"><span>Bodies</span><b id="stat-bodies">0</b></div>
+  <div class="row"><span>Energy</span><b id="stat-energy">0</b></div>
+  <div class="row"><span>FPS</span><b id="stat-fps">0</b></div>
+  <div class="row"><span>Status</span><b id="stat-state">running</b></div>
+</div>
+
+<div id="controls" class="panel">
+  <h2>Presets</h2>
+  <div class="btn-row">
+    <button data-preset="solar">Solar system</button>
+    <button data-preset="binary">Binary stars</button>
+    <button data-preset="threebody">Three-body</button>
+    <button data-preset="galaxy">Galaxy</button>
+  </div>
+
+  <h2 style="margin-top:14px">Simulation</h2>
+  <div class="slider">
+    <label>Gravity <b id="lbl-g">1.0×</b></label>
+    <input id="in-g" type="range" min="0" max="3" step="0.05" value="1">
+  </div>
+  <div class="slider">
+    <label>Speed <b id="lbl-speed">1.0×</b></label>
+    <input id="in-speed" type="range" min="0.1" max="3" step="0.1" value="1">
+  </div>
+  <div class="slider">
+    <label>Trail length <b id="lbl-trail">120</b></label>
+    <input id="in-trail" type="range" min="0" max="400" step="10" value="120">
+  </div>
+
+  <label class="toggle"><input id="in-collide" type="checkbox" checked> Merge on collision</label>
+
+  <div class="btn-row" style="margin-top:8px">
+    <button id="btn-pause" class="primary">Pause</button>
+    <button id="btn-clear" class="danger">Clear</button>
+  </div>
+</div>
+
+<div id="help" class="panel">
+  <b style="color:var(--text)">Click & drag</b> to launch a body — direction & length set velocity.<br>
+  <kbd>Space</kbd> pause · <kbd>C</kbd> clear · <kbd>1-4</kbd> presets · <kbd>R</kbd> reset view
+</div>
+
+<div id="signature">crafted with <span>Claude</span></div>
+
+<script>
+(() => {
+  const cvs = document.getElementById('c');
+  const ctx = cvs.getContext('2d');
+  let W=0,H=0,DPR=1;
+
+  const state = {
+    bodies: [],
+    G: 1.0,
+    speed: 1.0,
+    trail: 120,
+    paused: false,
+    merge: true,
+    drag: null,         // {x0,y0,x,y}
+    cam: {x:0, y:0, zoom:1},
+  };
+
+  // ---------- canvas sizing ----------
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = cvs.width  = innerWidth  * DPR;
+    H = cvs.height = innerHeight * DPR;
+    cvs.style.width  = innerWidth +'px';
+    cvs.style.height = innerHeight+'px';
+  }
+  addEventListener('resize', resize); resize();
+
+  // ---------- body model ----------
+  let nextId = 1;
+  function Body(x,y,vx,vy,m,color){
+    return {
+      id: nextId++,
+      x, y, vx, vy, m,
+      r: Math.cbrt(m) * 2.2 + 1.2,
+      color: color || pickColor(m),
+      trail: [],
+      alive: true,
+    };
+  }
+  function pickColor(m){
+    if(m > 800) return '#fff7c2';        // star-like
+    if(m > 200) return '#ffd27a';
+    if(m > 60)  return '#ff9a6b';
+    if(m > 15)  return '#7aa2ff';
+    return '#c77dff';
+  }
+
+  // ---------- physics ----------
+  function step(dt){
+    const bodies = state.bodies;
+    const G = state.G * 60;             // tuned constant
+    const N = bodies.length;
+
+    // accelerations
+    for(let i=0;i<N;i++){
+      const a = bodies[i]; if(!a.alive) continue;
+      let ax=0, ay=0;
+      for(let j=0;j<N;j++){
+        if(i===j) continue;
+        const b = bodies[j]; if(!b.alive) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const d2 = dx*dx + dy*dy + 25;   // softening
+        const inv = 1 / Math.sqrt(d2);
+        const f = G * b.m * inv * inv * inv;
+        ax += dx * f;
+        ay += dy * f;
+      }
+      a.ax = ax; a.ay = ay;
+    }
+
+    // integrate
+    for(let i=0;i<N;i++){
+      const a = bodies[i]; if(!a.alive) continue;
+      a.vx += a.ax * dt;
+      a.vy += a.ay * dt;
+      a.x  += a.vx * dt;
+      a.y  += a.vy * dt;
+
+      if(state.trail > 0){
+        a.trail.push(a.x, a.y);
+        const max = state.trail * 2;
+        if(a.trail.length > max) a.trail.splice(0, a.trail.length - max);
+      } else if(a.trail.length){
+        a.trail.length = 0;
+      }
+    }
+
+    // collisions / merges
+    if(state.merge){
+      for(let i=0;i<N;i++){
+        const a = bodies[i]; if(!a.alive) continue;
+        for(let j=i+1;j<N;j++){
+          const b = bodies[j]; if(!b.alive) continue;
+          const dx=b.x-a.x, dy=b.y-a.y;
+          const d = Math.sqrt(dx*dx+dy*dy);
+          if(d < a.r + b.r - 1){
+            // merge into the heavier one
+            const big = a.m >= b.m ? a : b;
+            const sml = big === a ? b : a;
+            const M = big.m + sml.m;
+            big.vx = (big.vx*big.m + sml.vx*sml.m) / M;
+            big.vy = (big.vy*big.m + sml.vy*sml.m) / M;
+            big.x  = (big.x*big.m  + sml.x*sml.m)  / M;
+            big.y  = (big.y*big.m  + sml.y*sml.m)  / M;
+            big.m  = M;
+            big.r  = Math.cbrt(M)*2.2 + 1.2;
+            big.color = pickColor(M);
+            sml.alive = false;
+          }
+        }
+      }
+      // sweep dead
+      if(bodies.some(b=>!b.alive)){
+        state.bodies = bodies.filter(b=>b.alive);
+      }
+    }
+  }
+
+  // ---------- render ----------
+  function worldToScreen(x,y){
+    const z = state.cam.zoom;
+    return [ (x - state.cam.x)*z + W/2, (y - state.cam.y)*z + H/2 ];
+  }
+  function screenToWorld(px,py){
+    const z = state.cam.zoom;
+    return [ (px*DPR - W/2)/z + state.cam.x, (py*DPR - H/2)/z + state.cam.y ];
+  }
+
+  function render(){
+    // soft fade for nice trails even without arrays
+    ctx.fillStyle = 'rgba(5,6,13,1)';
+    ctx.fillRect(0,0,W,H);
+
+    // starfield background
+    drawStarfield();
+
+    // trails
+    if(state.trail > 0){
+      for(const b of state.bodies){
+        if(b.trail.length < 4) continue;
+        ctx.beginPath();
+        const [sx0, sy0] = worldToScreen(b.trail[0], b.trail[1]);
+        ctx.moveTo(sx0, sy0);
+        for(let i=2;i<b.trail.length;i+=2){
+          const [sx, sy] = worldToScreen(b.trail[i], b.trail[i+1]);
+          ctx.lineTo(sx, sy);
+        }
+        ctx.strokeStyle = b.color + '55';
+        ctx.lineWidth = Math.max(1, b.r*0.4) * DPR;
+        ctx.stroke();
+      }
+    }
+
+    // bodies (with glow)
+    for(const b of state.bodies){
+      const [sx, sy] = worldToScreen(b.x, b.y);
+      const r = b.r * state.cam.zoom * DPR;
+      const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, r*5);
+      grd.addColorStop(0, b.color);
+      grd.addColorStop(0.25, b.color + 'aa');
+      grd.addColorStop(1, 'transparent');
+      ctx.fillStyle = grd;
+      ctx.beginPath(); ctx.arc(sx, sy, r*5, 0, Math.PI*2); ctx.fill();
+
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI*2); ctx.fill();
+    }
+
+    // drag arrow
+    if(state.drag){
+      const d = state.drag;
+      const [sx0,sy0] = [d.x0*DPR, d.y0*DPR];
+      const [sx1,sy1] = [d.x*DPR,  d.y*DPR];
+      ctx.strokeStyle = '#c77dff';
+      ctx.lineWidth = 2*DPR;
+      ctx.setLineDash([6*DPR,6*DPR]);
+      ctx.beginPath(); ctx.moveTo(sx0,sy0); ctx.lineTo(sx1,sy1); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(199,125,255,.25)';
+      ctx.beginPath(); ctx.arc(sx0, sy0, 8*DPR, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#c77dff';
+      ctx.beginPath(); ctx.arc(sx0, sy0, 4*DPR, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // tiny deterministic starfield
+  let starCache = null;
+  function drawStarfield(){
+    if(!starCache || starCache.W !== W || starCache.H !== H){
+      const stars = [];
+      const n = Math.floor((W*H)/(18000));
+      let s = 1337;
+      const rand = ()=>{ s = (s*9301+49297)%233280; return s/233280; };
+      for(let i=0;i<n;i++) stars.push([rand()*W, rand()*H, rand()*1.4+0.2, rand()*0.6+0.2]);
+      starCache = {W,H,stars};
+    }
+    for(const [x,y,r,a] of starCache.stars){
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      ctx.beginPath(); ctx.arc(x,y,r*DPR,0,Math.PI*2); ctx.fill();
+    }
+  }
+
+  // ---------- presets ----------
+  function clear(){ state.bodies.length = 0; state.cam = {x:0,y:0,zoom:1}; }
+
+  function preset(name){
+    clear();
+    if(name === 'solar'){
+      const sun = Body(0,0,0,0,2000,'#fff2a8'); state.bodies.push(sun);
+      const planets = [
+        [120,  8, 14, '#7aa2ff'],
+        [200, 14, 11, '#c77dff'],
+        [300, 22,  9, '#ff9a6b'],
+        [430, 30,  7.5,'#7affd4'],
+      ];
+      for(const [r,m,_,col] of planets){
+        const v = Math.sqrt((state.G*60) * sun.m / r);
+        state.bodies.push(Body(r,0,0,v,m,col));
+      }
+    }
+    else if(name === 'binary'){
+      const M = 900, d = 90;
+      const v = Math.sqrt((state.G*60)*M/(4*d));
+      state.bodies.push(Body(-d,0,0,-v,M,'#ffd27a'));
+      state.bodies.push(Body( d,0,0, v,M,'#ff9a6b'));
+      // a few satellites
+      for(let i=0;i<6;i++){
+        const a = i/6 * Math.PI*2, R = 320 + (i%2)*50;
+        const sv = Math.sqrt((state.G*60)*(2*M)/R)*0.9;
+        state.bodies.push(Body(Math.cos(a)*R, Math.sin(a)*R, -Math.sin(a)*sv, Math.cos(a)*sv, 4));
+      }
+    }
+    else if(name === 'threebody'){
+      state.bodies.push(Body(-150, -50, 0,  10, 400,'#ffd27a'));
+      state.bodies.push(Body( 150, -50, 0, -10, 400,'#ff9a6b'));
+      state.bodies.push(Body(   0, 130, 0,   0, 400,'#c77dff'));
+    }
+    else if(name === 'galaxy'){
+      const core = Body(0,0,0,0,4000,'#fff2a8');
+      state.bodies.push(core);
+      for(let i=0;i<160;i++){
+        const r = 60 + Math.random()*420;
+        const a = Math.random()*Math.PI*2;
+        const v = Math.sqrt((state.G*60)*core.m / r) * (0.85 + Math.random()*0.1);
+        const x = Math.cos(a)*r, y = Math.sin(a)*r;
+        state.bodies.push(Body(x, y, -Math.sin(a)*v, Math.cos(a)*v, 1 + Math.random()*4));
+      }
+    }
+  }
+
+  // ---------- input ----------
+  cvs.addEventListener('mousedown', e=>{
+    state.drag = { x0:e.clientX, y0:e.clientY, x:e.clientX, y:e.clientY };
+  });
+  addEventListener('mousemove', e=>{
+    if(state.drag){ state.drag.x = e.clientX; state.drag.y = e.clientY; }
+  });
+  addEventListener('mouseup', e=>{
+    if(!state.drag) return;
+    const d = state.drag; state.drag = null;
+    const [wx, wy] = screenToWorld(d.x0, d.y0);
+    const [ex, ey] = screenToWorld(d.x,  d.y);
+    const vx = (ex - wx) * 0.04;
+    const vy = (ey - wy) * 0.04;
+    const m = 8 + Math.hypot(vx,vy)*4;
+    state.bodies.push(Body(wx, wy, vx, vy, m));
+  });
+
+  // pan with middle / right drag, zoom with wheel
+  let panning = null;
+  cvs.addEventListener('contextmenu', e=>e.preventDefault());
+  cvs.addEventListener('mousedown', e=>{
+    if(e.button === 1 || e.button === 2){
+      e.preventDefault();
+      state.drag = null;
+      panning = { x:e.clientX, y:e.clientY, cx:state.cam.x, cy:state.cam.y };
+    }
+  });
+  addEventListener('mousemove', e=>{
+    if(panning){
+      state.cam.x = panning.cx - (e.clientX - panning.x)/state.cam.zoom;
+      state.cam.y = panning.cy - (e.clientY - panning.y)/state.cam.zoom;
+    }
+  });
+  addEventListener('mouseup', ()=>{ panning = null; });
+  cvs.addEventListener('wheel', e=>{
+    e.preventDefault();
+    const k = Math.exp(-e.deltaY * 0.001);
+    state.cam.zoom = Math.max(0.15, Math.min(6, state.cam.zoom * k));
+  }, {passive:false});
+
+  addEventListener('keydown', e=>{
+    if(e.code === 'Space'){ e.preventDefault(); togglePause(); }
+    else if(e.key === 'c' || e.key === 'C'){ clear(); }
+    else if(e.key === 'r' || e.key === 'R'){ state.cam={x:0,y:0,zoom:1}; }
+    else if(e.key === '1') preset('solar');
+    else if(e.key === '2') preset('binary');
+    else if(e.key === '3') preset('threebody');
+    else if(e.key === '4') preset('galaxy');
+  });
+
+  // UI bindings
+  const $ = id => document.getElementById(id);
+  $('btn-pause').onclick = togglePause;
+  $('btn-clear').onclick = clear;
+  document.querySelectorAll('[data-preset]').forEach(b=>{
+    b.onclick = ()=> preset(b.dataset.preset);
+  });
+  $('in-g').oninput = e=>{ state.G = +e.target.value; $('lbl-g').textContent = state.G.toFixed(2)+'×'; };
+  $('in-speed').oninput = e=>{ state.speed = +e.target.value; $('lbl-speed').textContent = state.speed.toFixed(1)+'×'; };
+  $('in-trail').oninput = e=>{ state.trail = +e.target.value; $('lbl-trail').textContent = state.trail; };
+  $('in-collide').onchange = e=>{ state.merge = e.target.checked; };
+
+  function togglePause(){
+    state.paused = !state.paused;
+    $('btn-pause').textContent = state.paused ? 'Resume' : 'Pause';
+    $('stat-state').textContent = state.paused ? 'paused' : 'running';
+  }
+
+  // ---------- main loop ----------
+  let last = performance.now(), fpsAvg = 60, statTimer = 0;
+  function frame(now){
+    const raw = (now - last) / 1000;
+    last = now;
+    const dt = Math.min(raw, 1/30) * state.speed;
+
+    if(!state.paused){
+      // sub-steps for stability at high speeds
+      const steps = state.speed > 1.5 ? 2 : 1;
+      for(let i=0;i<steps;i++) step(dt/steps);
+    }
+    render();
+
+    fpsAvg = fpsAvg*0.92 + (1/Math.max(raw,1e-3))*0.08;
+    statTimer += raw;
+    if(statTimer > 0.2){
+      statTimer = 0;
+      $('stat-bodies').textContent = state.bodies.length;
+      $('stat-fps').textContent = Math.round(fpsAvg);
+      let E = 0;
+      for(const b of state.bodies) E += 0.5 * b.m * (b.vx*b.vx + b.vy*b.vy);
+      $('stat-energy').textContent = (E/1000).toFixed(1)+'k';
+    }
+    requestAnimationFrame(frame);
+  }
+
+  preset('solar');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
